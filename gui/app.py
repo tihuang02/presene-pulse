@@ -1,4 +1,5 @@
 import os
+import random
 import argparse
 import json
 import asyncio
@@ -34,6 +35,27 @@ class PresencePulse:
         size = ",".join(map(str, config["window_size"]))
         profile_dir = get_profile_dir(args.profile_dir)
 
+        # Random port selection between 40001 and 65535 (max IPv4)
+        port = None
+        for _ in range(3):  # Try up to 3 random ports
+            port = random.randint(40001, 65535)
+            try:
+                # Check if the port is available
+                try:
+                    with subprocess.Popen(["lsof", "-i", f":{port}"], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+                        stdout, stderr = proc.communicate()
+                        if not stdout:  # If no output, the port is available
+                            break
+                except FileNotFoundError:
+                    print("❌ 'lsof' command not found. Please ensure it is installed and available in your PATH.")
+                    os._exit(1)
+            except Exception as e:
+                print(f"❌ Error checking port availability: {e}")
+
+        if not port:
+            print("❌ Could not find an available port after 3 attempts")
+            return
+
         cmd = [
             "chromium",
             f"--app={url}",
@@ -42,13 +64,14 @@ class PresencePulse:
             "--no-default-browser-check",
             "--disable-infobars",
             "--disable-session-crashed-bubble",
-            "--remote-debugging-port=9222",
+            f"--remote-debugging-port={port}",  # Use selected port
         ]
 
+        self.debugging_port = port  # Store the selected port for later use
         subprocess.Popen(cmd)
 
     async def wait_for_devtools(self, timeout=30):
-        url = "http://127.0.0.1:9222/json"
+        url = f"http://127.0.0.1:{self.debugging_port}/json"  # Define the URL using the stored port
         for _ in range(timeout):
             try:
                 async with aiohttp.ClientSession() as session:
@@ -59,11 +82,11 @@ class PresencePulse:
             except aiohttp.ClientError:
                 pass
             await asyncio.sleep(1)
-        print("❌ DevTools did not become ready in time.")
+        print(f"❌ DevTools did not become ready in time on port {self.debugging_port}.")
         return False
 
     async def monitor_devtools(self):
-        url = "http://127.0.0.1:9222/json"
+        url = f"http://127.0.0.1:{self.debugging_port}/json"
         while True:
             try:
                 async with aiohttp.ClientSession() as session:
@@ -79,7 +102,7 @@ class PresencePulse:
     async def inject_mousemove(self):
         while True:
             try:
-                browser = pychrome.Browser(url="http://127.0.0.1:9222")
+                browser = pychrome.Browser(url=f"http://127.0.0.1:{self.debugging_port}")
                 tabs = browser.list_tab()
                 for tab in tabs:
                     try:

@@ -5,13 +5,14 @@ let
 in
 pythonPackages.buildPythonApplication {
   pname = "presencepulse";
-  version = "0.1.0";
+  version = "0.1.1";
   src = ./.;
   propagatedBuildInputs = [
     pythonPackages.aiohttp
     pythonPackages.setuptools
     pythonPackages.pychrome
     pkgs.ungoogled-chromium
+    pkgs.lsof
   ];
   pyproject = true;
   installPhase = ''
